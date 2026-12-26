@@ -93,6 +93,14 @@ export const getRelease = async (
  *
  * @returns string first given tag that matches a release on GitHub, or undefined if none match.
  */
+const isSafeTag = (tag: string): boolean => {
+  if (!tag || tag.includes('\\') || /[\r\n\0]/.test(tag)) {
+    return false;
+  }
+  const segments = tag.split('/');
+  return !segments.some(seg => seg === '..' || seg === '.');
+};
+
 const getReleaseForTags = async (
   name: string,
   token: string,
@@ -100,6 +108,10 @@ const getReleaseForTags = async (
 ): Promise<string | undefined> => {
   const client = gh.client(token, clientOptions);
   for (const tag of tags) {
+    if (!isSafeTag(tag)) {
+      console.warn(`Skipping unsafe tag: ${tag}`);
+      continue;
+    }
     const apiPath = `/repos/${name}/releases/tags/${tag}`;
     const release = await new Promise<string | undefined>((resolve, reject) => {
       client.get(
@@ -148,6 +160,10 @@ const getMatchingTags = async (
 ): Promise<string | undefined> => {
   const client = gh.client(token, clientOptions);
   for (const tag of matchingTags) {
+    if (!isSafeTag(tag)) {
+      console.warn(`Skipping unsafe tag: ${tag}`);
+      continue;
+    }
     // GitHub's API is lenient with special characters like '@' and '/' in the
     // tag name and handles them correctly even if they are not URL encoded.
     const apiPath = `/repos/${name}/git/refs/tags/${tag}`;

@@ -231,12 +231,34 @@ export const writePackage = async (
   return writePackage.pipeToNpm(req, res, drainedBody, newPackage);
 };
 
+const hasUnsafeProxyUrl = (rawUrl: string): boolean => {
+  if (!rawUrl || !rawUrl.startsWith('/') || /[\r\n\0\\]/.test(rawUrl)) {
+    return true;
+  }
+  const pathname = rawUrl.split('?', 1)[0].split('#', 1)[0];
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return true;
+  }
+  if (decoded.includes('\\')) {
+    return true;
+  }
+  return decoded.split('/').some(seg => seg === '..');
+};
+
 writePackage.pipeToNpm = (
   req: Request,
   res: Response,
   drainedBody: false | Buffer,
   newPackage: boolean
 ): Promise<WriteResponse> => {
+  if (hasUnsafeProxyUrl(req.url)) {
+    return Promise.resolve(
+      respondWithError(res, 'invalid registry request path', 400)
+    );
+  }
   // update auth information to be the publish user.
   req.headers.authorization = 'Bearer ' + config.npmToken;
   // send 2fa token.
@@ -443,9 +465,13 @@ function getReposFromIncomingBody(body: Buffer): Set<string> {
           throw new WombatServerError(msg, 400);
         }
         const repoInfo = repoToGithub(v.permsRepo ?? v.repository);
-        if (repoInfo) {
-          repos.add(repoInfo.name);
+        if (!repoInfo) {
+          throw new WombatServerError(
+            'repository (or permsRepo) field must point to a valid GitHub repository.',
+            400
+          );
         }
+        repos.add(repoInfo.name);
       }
     }
   } catch (e) {

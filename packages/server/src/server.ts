@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as crypto from 'crypto';
 import * as path from 'path';
 import * as url from 'url';
 import * as morgan from 'morgan';
@@ -138,7 +139,9 @@ app.use((req, _res, next) => {
 app.use(
   cookieSession({
     name: 'session',
-    keys: [Config.config.sessionSecret || 'wombats are fun'],
+    keys: [
+      Config.config.sessionSecret || crypto.randomBytes(32).toString('hex'),
+    ],
     // Prevent CSRF by requiring same site for POSTs.
     // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie/SameSite#lax
     sameSite: 'lax',
@@ -191,6 +194,21 @@ app.post(
 app.post(
   '/_/2fa',
   wrap(async (req, res) => {
+    const hasSession = Boolean(req.session && req.session.token);
+    let hasValidKey = false;
+    if (!hasSession) {
+      const auth = (req.headers['authorization'] || '') + '';
+      const token = auth.split(' ').pop();
+      if (token && auth.toLowerCase().startsWith('bearer ')) {
+        const pubKey = await datastore.getPublishKey(token);
+        hasValidKey = Boolean(pubKey && pubKey.value);
+      }
+    }
+    if (!hasSession && !hasValidKey) {
+      res.statusCode = 401;
+      return res.end('{"error":"authentication required"}');
+    }
+
     const packageName = (req.query.packageName as string) || '';
     let result: {status: number; data: Buffer} | undefined;
     try {
