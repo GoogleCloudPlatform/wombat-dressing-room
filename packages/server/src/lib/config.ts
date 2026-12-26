@@ -55,6 +55,12 @@ if (process.env.NODE_ENV !== 'test') {
       'server doesnt have required npm credentials. check env vars NPM_TOKEN and NPM_OTP_SECRET.'
     );
   }
+
+  if (config.loginEnabled && !config.sessionSecret) {
+    throw new Error(
+      'server doesnt have required session secret. check env var SESSION_SECRET.'
+    );
+  }
 }
 
 // check tmp dir.
